@@ -103,8 +103,12 @@ class CSVDataset(MemoryMappedDataset):
         vals = self._parse_line(line)
         if len(self.columns) == len(vals):
             return dict(zip(self.columns, vals))
-        else:  # hack
-            self.__getitem__(0)
+        # Malformed line (e.g. an unescaped separator inside a field): pad the
+        # parsed values so we still return a valid row dict. Returning None here
+        # crashes downstream consumers, and recursing via self.__getitem__(0)
+        # raises RecursionError when the first row is also malformed.
+        vals = (vals + [""] * len(self.columns))[:len(self.columns)]
+        return dict(zip(self.columns, vals))
 
 
 class QueryCSVDataset(MemoryMappedDataset):

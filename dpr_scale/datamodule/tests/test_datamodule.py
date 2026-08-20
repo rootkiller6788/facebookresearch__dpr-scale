@@ -4,6 +4,7 @@ import os
 import unittest
 import tempfile
 from dpr_scale.datamodule.dpr import MemoryMappedDataset, CSVDataset, DenseRetrieverJsonlDataModule, DenseRetrieverPassagesDataModule
+from dpr_scale.datamodule.citadel import IDCSVDataset
 from dpr_scale.transforms.hf_bert import BertTransform
 
 # @manual=//python/wheel/transformers3:transformers3
@@ -55,6 +56,40 @@ class TestCSVDataset(unittest.TestCase):
         self.assertEqual(len(dataset)+1, len(self.input))
         for i in range(len(dataset)):
             self.assertEqual(len(dataset.columns), len(dataset[i]))
+
+    def test_csv_dataset_malformed_row(self):
+        # A row with more columns than the header (e.g. a tab embedded in the
+        # text field) used to make process_line return None, which crashes the
+        # collate function downstream with 'NoneType' object is not subscriptable.
+        pwd = os.path.dirname(__file__)
+        dataset = CSVDataset(
+            path=os.path.join(pwd, "data/dpr10_malformed.tsv"), sep="\t"
+        )
+        self.assertEqual(dataset.columns, ["id", "text", "title"])
+        for i in range(len(dataset)):
+            self.assertIsInstance(dataset[i], dict)
+            self.assertEqual(len(dataset.columns), len(dataset[i]))
+
+    def test_csv_dataset_malformed_first_row(self):
+        # When the first row is itself malformed, the previous recursive fallback
+        # raised RecursionError.
+        pwd = os.path.dirname(__file__)
+        dataset = CSVDataset(
+            path=os.path.join(pwd, "data/dpr10_malformed_first.tsv"), sep="\t"
+        )
+        self.assertEqual(dataset.columns, ["id", "text", "title"])
+        for i in range(len(dataset)):
+            self.assertIsInstance(dataset[i], dict)
+
+    def test_id_csv_dataset_malformed_row(self):
+        # IDCSVDataset with use_id=True keys offset_dict by passage id, so the old
+        # self.__getitem__(0) fallback raised KeyError while parsing any bad row.
+        pwd = os.path.dirname(__file__)
+        dataset = IDCSVDataset(
+            path=os.path.join(pwd, "data/dpr10_malformed.tsv"), sep="\t", use_id=True
+        )
+        self.assertEqual(dataset["1"]["text"], "This is fine.")
+        self.assertEqual(dataset["3"]["title"], "Title3")
 
 
 class TestDenseRetrieverJsonlDataModule(unittest.TestCase):
